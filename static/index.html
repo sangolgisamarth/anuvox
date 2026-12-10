@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anuvox</title>
+<style>
+  :root{--bg:#212121;--side:#171717;--card:#2f2f2f;--line:#3a3a3a;--txt:#ececec;--mut:#9b9b9b;--acc:#8b8dfc;--ok:#6ee7a8;--err:#fca5a5}
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--txt);font:15px/1.55 system-ui,Segoe UI,Roboto,sans-serif;display:flex}
+  button,input,select{font:inherit;color:inherit}
+  .hide{display:none!important}
+  /* sidebar */
+  aside{width:260px;background:var(--side);display:flex;flex-direction:column;padding:10px;gap:6px;flex-shrink:0}
+  .brand{font-weight:700;font-size:18px;padding:8px 10px;background:linear-gradient(90deg,#8b8dfc,#ec4899);-webkit-background-clip:text;color:transparent}
+  .nav{background:none;border:0;border-radius:10px;padding:9px 10px;text-align:left;cursor:pointer;display:flex;gap:8px;align-items:center;width:100%}
+  .nav:hover,.nav.on{background:var(--card)}
+  #hist{flex:1;overflow:auto;display:flex;flex-direction:column;gap:2px}
+  #hist .h{display:flex;align-items:center;border-radius:10px}
+  #hist .h:hover,#hist .h.on{background:var(--card)}
+  #hist .h button:first-child{flex:1;min-width:0;background:none;border:0;text-align:left;padding:8px 10px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #hist .x{background:none;border:0;color:var(--mut);cursor:pointer;padding:6px 10px;visibility:hidden}
+  #hist .h:hover .x{visibility:visible}
+  .hl{color:var(--mut);font-size:12px;padding:8px 10px 2px}
+  /* chat */
+  section{flex:1;display:flex;flex-direction:column;min-width:0;position:relative}
+  #top{display:none;padding:10px 14px;border-bottom:1px solid var(--line)}
+  #thread{flex:1;overflow:auto;padding:24px 16px}
+  .col{max-width:760px;margin:0 auto;width:100%}
+  .empty{text-align:center;margin-top:16vh}
+  .empty h1{font-size:30px;margin:0 0 8px;font-weight:600}
+  .empty p{color:var(--mut);margin:0}
+  .msg{display:flex;margin:18px 0;gap:12px}
+  .msg.user{justify-content:flex-end}
+  .bubble{background:var(--card);padding:10px 16px;border-radius:20px;max-width:80%;word-break:break-word}
+  .av{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#8b8dfc,#ec4899);flex-shrink:0;display:grid;place-items:center;font-size:14px}
+  .body{flex:1;min-width:0}
+  .bar{height:6px;background:var(--card);border-radius:6px;overflow:hidden;margin:10px 0 6px;max-width:420px}
+  .bar div{height:100%;width:0;background:linear-gradient(90deg,#8b8dfc,#ec4899);transition:width .4s}
+  .mut{color:var(--mut);font-size:14px} .err{color:var(--err)}
+  video{width:100%;border-radius:14px;background:#000;margin-top:10px;max-height:60vh}
+  .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .acts a,.chip{border:1px solid var(--line);border-radius:999px;padding:5px 12px;color:var(--txt);text-decoration:none;font-size:13px;background:none;cursor:pointer}
+  .acts a:hover{background:var(--card)}
+  details{margin-top:10px;color:var(--mut)} details p{color:var(--txt);margin:6px 0;font-size:14px}
+  .dots span{display:inline-block;width:6px;height:6px;margin-right:3px;border-radius:50%;background:var(--mut);animation:b 1.2s infinite}
+  .dots span:nth-child(2){animation-delay:.2s}.dots span:nth-child(3){animation-delay:.4s}
+  @keyframes b{0%,60%,100%{opacity:.25}30%{opacity:1}}
+  /* composer */
+  #composer{padding:0 16px 18px}
+  .box{background:var(--card);border-radius:26px;display:flex;align-items:flex-end;gap:6px;padding:8px 10px}
+  .box textarea{flex:1;background:none;border:0;outline:0;resize:none;max-height:160px;padding:9px 6px;color:var(--txt);font:inherit}
+  .ib{width:36px;height:36px;border-radius:50%;border:0;background:none;cursor:pointer;display:grid;place-items:center;font-size:18px;flex-shrink:0}
+  .ib:hover{background:#3d3d3d}
+  .send{background:var(--txt);color:#111}.send:hover{background:#fff}
+  .foot{text-align:center;color:var(--mut);font-size:12px;margin-top:8px}
+  #drag{position:absolute;inset:10px;border:2px dashed var(--acc);border-radius:18px;background:rgba(33,33,33,.92);display:grid;place-items:center;font-size:20px;z-index:5}
+  /* settings modal */
+  #modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:grid;place-items:center;z-index:10;padding:14px}
+  .dlg{background:#2a2a2a;border-radius:18px;width:100%;max-width:680px;max-height:92vh;display:flex;flex-direction:column;overflow:hidden}
+  .dh{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--line)}
+  .dh h2{margin:0;font-size:18px}
+  .tabs{display:flex;gap:4px;padding:10px 20px 0}
+  .tabs button{background:none;border:0;padding:8px 12px;border-radius:8px 8px 0 0;cursor:pointer;color:var(--mut);border-bottom:2px solid transparent}
+  .tabs button.on{color:var(--txt);border-color:var(--acc)}
+  .dbody{padding:16px 20px;overflow:auto}
+  .f{display:grid;gap:5px;margin-bottom:14px}
+  .f label{font-size:13px;color:var(--mut)}
+  .f input,.f select{background:#1e1e1e;border:1px solid var(--line);border-radius:10px;padding:9px 11px;width:100%}
+  .f small{color:var(--mut)}
+  .r2{display:grid;grid-template-columns:1fr auto;gap:8px}
+  .btn{background:#3a3a3a;border:0;border-radius:10px;padding:9px 14px;cursor:pointer}
+  .btn:hover{background:#454545}.btn.p{background:var(--txt);color:#111;font-weight:600}
+  .df{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--line);align-items:center}
+  .tr{min-height:20px;font-size:13px;word-break:break-word}.ok{color:var(--ok)}
+  .chk{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--txt)}
+  @media(max-width:760px){aside{position:fixed;inset:0 auto 0 0;z-index:8;transform:translateX(-100%);transition:.2s}aside.open{transform:none}#top{display:block}}
+</style>
+</head>
+<body>
+<aside id="side">
+  <div class="brand">Anuvox</div>
+  <button class="nav" id="newbtn">✎ New video</button>
+  <div class="hl">History</div>
+  <div id="hist"></div>
+  <button class="nav" id="setbtn">⚙ Settings</button>
+</aside>
+
+<section id="main">
+  <div id="top"><button class="ib" id="menu">☰</button></div>
+  <div id="thread"><div class="col" id="msgs"></div></div>
+  <div id="composer"><div class="col">
+    <div class="box">
+      <button class="ib" id="attach" title="Attach a PPT or document">📎</button>
+      <input id="file" type="file" class="hide" accept=".pptx,.ppt,.odp,.pdf,.docx,.doc,.txt">
+      <textarea id="text" rows="1" placeholder="Attach a PPT or document — I’ll make a video that explains it"></textarea>
+      <button class="ib send" id="send" title="Generate">↑</button>
+    </div>
+    <div class="foot">PPTX · PDF · DOCX · TXT — generation starts as soon as you attach a file.</div>
+  </div></div>
+  <div id="drag" class="hide">Drop your file to explain it</div>
+</section>
+
+<div id="modal" class="hide"><div class="dlg">
+  <div class="dh"><h2>Settings</h2><button class="ib" id="mclose">✕</button></div>
+  <div class="tabs"><button data-t="ai" class="on">AI model</button><button data-t="vid">Video &amp; voice</button></div>
+  <div class="dbody">
+    <div id="t-ai">
+      <div class="f"><label>Script writer</label><select id="provider"></select>
+        <small>The AI turns your slides into a natural explanation. Without one, the built-in writer is used.</small></div>
+      <div id="aiOnly">
+        <div class="f" id="fBase"><label>Base URL</label><input id="base" placeholder="http://127.0.0.1:1234/v1" autocomplete="off"></div>
+        <div class="f" id="fKey"><label id="keyLbl">API key</label><input id="key" type="password" autocomplete="new-password"><small id="keyNote"></small></div>
+        <div class="f"><label>Model</label>
+          <div class="r2"><input id="model" list="models" placeholder="auto" autocomplete="off"><button class="btn" id="fetchm">Fetch models</button></div>
+          <datalist id="models"></datalist></div>
+        <div class="f"><div class="r2"><div class="tr" id="tres"></div><button class="btn" id="testb">Test connection</button></div>
+          <small>Keys are stored only in <code>data/settings.json</code> on this computer and sent only to the provider above. Cloud providers receive your slide text.</small></div>
+      </div>
+    </div>
+    <div id="t-vid" class="hide">
+      <div class="f"><label>Explain in</label><select id="language"></select></div>
+      <div class="f"><label>Voice</label><select id="voice"><option value="auto">Automatic</option><option value="female">Female</option><option value="male">Male</option></select></div>
+      <div class="f"><label>Speaking speed <span id="rv">0%</span></label><input type="range" id="rate" min="-30" max="30" value="0"></div>
+      <div class="f"><label>Script style</label><select id="sstyle">
+        <option value="auto">Natural explanation (recommended)</option>
+        <option value="builtin">Built-in writer only</option>
+        <option value="verbatim">Read slide text exactly</option></select></div>
+      <label class="chk"><input type="checkbox" id="notes"> Use PPTX speaker notes as the script when present</label>
+    </div>
+  </div>
+  <div class="df"><span class="tr" id="sres"></span><button class="btn" id="mcancel">Close</button><button class="btn p" id="msave">Save</button></div>
+</div></div>
+
+<script>
+const $ = s => document.querySelector(s);
+let PRESETS = {}, SET = {}, current = null, pollT = null;
+
+/* ---------- chat ---------- */
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function empty() {
+  $('#msgs').innerHTML = `<div class="empty"><h1>What should I explain?</h1><p>Attach a PPT or document — I’ll turn it into a narrated video, automatically.</p></div>`;
+  current = null; clearInterval(pollT); markHist();
+}
+function addUser(t) { $('#msgs').insertAdjacentHTML('beforeend', `<div class="msg user"><div class="bubble">${t}</div></div>`); }
+function addBot(id) {
+  $('#msgs').insertAdjacentHTML('beforeend', `<div class="msg"><div class="av">▶</div><div class="body" id="b-${id}"></div></div>`);
+  $('#thread').scrollTop = 1e9;
+}
+async function send(file) {
+  const text = $('#text').value.trim();
+  if (!file && !text) return;
+  if ($('.empty')) $('#msgs').innerHTML = '';
+  addUser(file ? `📄 ${esc(file.name)}` : esc(text.slice(0, 300)));
+  const fd = new FormData();
+  if (file) fd.append('file', file); else fd.append('text', text);
+  $('#text').value = ''; grow();
+  const r = await fetch('/api/jobs', { method: 'POST', body: fd });
+  if (!r.ok) { addBot('x'); $('#b-x').innerHTML = `<span class="err">${esc((await r.json()).detail)}</span>`; return; }
+  const { id } = await r.json();
+  current = id; addBot(id); track(id); loadHist();
+}
+function track(id) {
+  clearInterval(pollT);
+  const tick = async () => {
+    const j = await (await fetch('/api/jobs/' + id)).json();
+    j.fresh = true; paint(j);
+    if (j.status !== 'running') { clearInterval(pollT); loadHist(); }
+  };
+  tick(); pollT = setInterval(tick, 1200);
+}
+function paint(j) {
+  const el = $('#b-' + j.id); if (!el) return;
+  if (j.status === 'running') {
+    el.innerHTML = `<div class="mut dots"><span></span><span></span><span></span></div>
+      <div class="bar"><div style="width:${j.progress}%"></div></div><div class="mut">${esc(j.stage)}</div>`;
+  } else if (j.status === 'error') {
+    el.innerHTML = `<span class="err">Couldn’t finish: ${esc(j.error)}</span>`;
+  } else {
+    el.innerHTML = j.outputs.map(o => `
+      <div>Here’s your explainer video${j.outputs.length > 1 ? ' — ' + esc(o.name) : ''}.</div>
+      <video controls ${j.fresh ? 'autoplay' : ''} src="${o.mp4}"></video>
+      <div class="acts"><a href="${o.mp4}" download>⬇ Video</a><a href="${o.srt}" download>⬇ Subtitles</a>
+        <a href="${o.mp3}" download>⬇ Audio</a><a href="${o.txt}" download>⬇ Script</a></div>
+      <details><summary>Narration script · ${esc(o.info || '')}</summary>${o.script.map((s, i) => `<p><b>${i + 1}.</b> ${esc(s) || '<i>(no text)</i>'}</p>`).join('')}</details>`).join('');
+  }
+  $('#thread').scrollTop = 1e9;
+}
+async function open_(id) {
+  clearInterval(pollT); current = id; markHist();
+  const j = await (await fetch('/api/jobs/' + id)).json();
+  $('#msgs').innerHTML = ''; addUser(`📄 ${esc(j.filename)}`); addBot(id);
+  j.status === 'running' ? track(id) : paint(j);
+  $('#side').classList.remove('open');
+}
+async function loadHist() {
+  const rows = await (await fetch('/api/jobs')).json();
+  $('#hist').innerHTML = rows.map(r => `<div class="h" data-id="${r.id}"><button data-o="${r.id}">${esc(r.filename)}</button><button class="x" data-d="${r.id}" title="Delete">✕</button></div>`).join('');
+  markHist();
+}
+function markHist() { document.querySelectorAll('#hist .h').forEach(h => h.classList.toggle('on', h.dataset.id === current)); }
+$('#hist').onclick = async e => {
+  if (e.target.dataset.o) open_(e.target.dataset.o);
+  if (e.target.dataset.d) { await fetch('/api/jobs/' + e.target.dataset.d, { method: 'DELETE' }); if (current === e.target.dataset.d) empty(); loadHist(); }
+};
+$('#newbtn').onclick = () => { empty(); $('#side').classList.remove('open'); };
+$('#menu').onclick = () => $('#side').classList.toggle('open');
+
+/* composer: attaching a file generates immediately */
+const fin = $('#file');
+$('#attach').onclick = () => fin.click();
+fin.onchange = () => { if (fin.files[0]) send(fin.files[0]); fin.value = ''; };
+$('#send').onclick = () => send(null);
+$('#text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(null); } };
+const grow = () => { const t = $('#text'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 160) + 'px'; };
+$('#text').oninput = grow;
+let dc = 0;
+addEventListener('dragenter', e => { e.preventDefault(); dc++; $('#drag').classList.remove('hide'); });
+addEventListener('dragleave', () => { if (--dc <= 0) { dc = 0; $('#drag').classList.add('hide'); } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); dc = 0; $('#drag').classList.add('hide'); if (e.dataTransfer.files[0]) send(e.dataTransfer.files[0]); });
+addEventListener('paste', e => { const f = e.clipboardData.files[0]; if (f) send(f); });
+
+/* ---------- settings ---------- */
+function openSettings() { fillForm(); $('#modal').classList.remove('hide'); $('#sres').textContent = ''; }
+function closeSettings() { $('#modal').classList.add('hide'); }
+$('#setbtn').onclick = openSettings; $('#mclose').onclick = $('#mcancel').onclick = closeSettings;
+$('#modal').onclick = e => { if (e.target.id === 'modal') closeSettings(); };
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  $('#t-ai').classList.toggle('hide', b.dataset.t !== 'ai'); $('#t-vid').classList.toggle('hide', b.dataset.t !== 'vid');
+});
+$('#rate').oninput = e => $('#rv').textContent = (e.target.value > 0 ? '+' : '') + e.target.value + '%';
+
+function providerUi() {
+  const p = PRESETS[$('#provider').value] || {};
+  $('#aiOnly').classList.toggle('hide', $('#provider').value === 'builtin');
+  $('#base').placeholder = p.base || 'https://your-server/v1';
+  $('#model').placeholder = p.model || 'auto (first available)';
+  $('#fKey').classList.toggle('hide', p.key === false);
+  $('#keyLbl').textContent = p.key === 'optional' ? 'API key (optional)' : 'API key';
+  $('#keyNote').textContent = SET.api_key_set && $('#provider').value === SET.provider ? 'A key is saved. Leave blank to keep it, or type a new one.' : '';
+  $('#tres').textContent = ''; $('#models').innerHTML = '';
+}
+function fillForm() {
+  const groups = {};
+  for (const [k, v] of Object.entries(PRESETS)) (groups[v.group] ||= []).push(`<option value="${k}">${esc(v.name)}</option>`);
+  $('#provider').innerHTML = Object.entries(groups).map(([g, o]) => `<optgroup label="${g}">${o.join('')}</optgroup>`).join('');
+  $('#provider').value = SET.provider; $('#base').value = SET.base_url; $('#model').value = SET.model; $('#key').value = '';
+  $('#language').value = SET.language; $('#voice').value = SET.voice; $('#rate').value = SET.rate;
+  $('#rv').textContent = (SET.rate > 0 ? '+' : '') + SET.rate + '%';
+  $('#sstyle').value = SET.script_style; $('#notes').checked = SET.use_notes;
+  providerUi();
+}
+$('#provider').onchange = () => { $('#base').value = ''; $('#model').value = ''; providerUi(); };
+const aiBody = () => ({ provider: $('#provider').value, base_url: $('#base').value, model: $('#model').value, api_key: $('#key').value });
+async function post(url, body) { return (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json(); }
+$('#testb').onclick = async () => {
+  $('#tres').className = 'tr'; $('#tres').textContent = 'Testing…';
+  const r = await post('/api/llm/test', aiBody());
+  $('#tres').className = 'tr ' + (r.ok ? 'ok' : 'err'); $('#tres').textContent = (r.ok ? '✓ ' : '✗ ') + r.message;
+};
+$('#fetchm').onclick = async () => {
+  $('#tres').className = 'tr'; $('#tres').textContent = 'Fetching models…';
+  const r = await post('/api/llm/models', aiBody());
+  $('#models').innerHTML = r.models.map(m => `<option value="${esc(m)}">`).join('');
+  $('#tres').className = 'tr ' + (r.ok ? 'ok' : 'err');
+  $('#tres').textContent = r.ok ? `✓ ${r.models.length} models found — click the Model box to choose` : '✗ ' + r.message;
+};
+$('#msave').onclick = async () => {
+  const body = { ...aiBody(), language: $('#language').value, voice: $('#voice').value, rate: +$('#rate').value,
+    script_style: $('#sstyle').value, use_notes: $('#notes').checked };
+  if (!body.api_key) delete body.api_key;
+  const r = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) { $('#sres').className = 'tr err'; $('#sres').textContent = (await r.json()).detail; return; }
+  SET = await r.json(); $('#sres').className = 'tr ok'; $('#sres').textContent = 'Saved ✓';
+  setTimeout(closeSettings, 500);
+};
+
+async function init() {
+  const [s, L] = await Promise.all([fetch('/api/settings').then(r => r.json()), fetch('/api/languages').then(r => r.json())]);
+  PRESETS = s.presets; SET = s.settings;
+  $('#language').innerHTML = `<option value="same">Same language as the document</option>` +
+    Object.entries(L).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('');
+  empty(); loadHist();
+}
+init();
+</script>
+</body>
+</html>

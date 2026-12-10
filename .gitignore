@@ -1,0 +1,41 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# ---- Virtual environments ----
+venv/
+.venv/
+env/
+
+# ---- ANUVOX generated data (uploads, dubbed videos, audio, subtitles) ----
+data/
+*.raw
+
+# ---- Downloaded AI models (Whisper cache, if stored locally) ----
+models/
+*.bin
+*.onnx
+
+# ---- Environment / secrets ----
+.env
+.env.*
+
+# ---- IDE / editor ----
+.vscode/
+.idea/
+*.swp
+
+# ---- OS files ----
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- Logs / temp ----
+*.log
+tmp/
