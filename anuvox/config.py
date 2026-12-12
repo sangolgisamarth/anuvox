@@ -6,9 +6,21 @@ DATA = ROOT / "data"          # job outputs live here: data/<job-id>/<lang>/
 STATIC = ROOT / "static"      # web UI
 DATA.mkdir(exist_ok=True)
 
-DOC_EXT = {".pptx", ".ppt", ".odp", ".pdf", ".docx", ".doc", ".txt"}
+DOC_EXT = {".pptx", ".ppt", ".odp", ".pdf", ".docx", ".doc", ".txt", ".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp"}
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp"}
 AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
 VIDEO_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v"}
+
+# key -> (label, width, height). "auto" = 1280x720 for documents, original size for dubbed videos.
+VIDEO_SIZES = {
+    "auto": ("Auto", 1280, 720),
+    "480p": ("Landscape 16:9 · 480p", 854, 480),
+    "720p": ("Landscape 16:9 · 720p", 1280, 720),
+    "1080p": ("Landscape 16:9 · 1080p", 1920, 1080),
+    "vertical": ("Vertical 9:16 · Reels / Shorts", 1080, 1920),
+    "square": ("Square 1:1", 1080, 1080),
+    "portrait": ("Portrait 4:5", 1080, 1350),
+}
 
 WHISPER_MODELS = ("tiny", "base", "small", "medium")
 

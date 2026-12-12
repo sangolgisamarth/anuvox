@@ -7,8 +7,8 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from .config import AUDIO_EXT, DATA, DOC_EXT, LANGS, STATIC, VIDEO_EXT, WHISPER_MODELS
-from . import llm, settings
+from .config import AUDIO_EXT, DATA, DOC_EXT, LANGS, STATIC, VIDEO_EXT, VIDEO_SIZES, WHISPER_MODELS
+from . import llm, rag, settings
 from .jobs import JOBS, create_job, delete_job, start_job
 from .speech import list_voices_sync
 
@@ -19,6 +19,25 @@ _voice_cache: dict = {}
 @app.get("/api/languages")
 def languages():
     return {k: {"name": v[0], "voices": v[3]} for k, v in LANGS.items()}
+
+
+@app.post("/api/jobs/{jid}/ask")
+def ask(jid: str, body: dict = Body(...)):
+    question = str(body.get("question", "")).strip()[:1000]
+    deck = DATA / jid / "deck.json"
+    if jid not in JOBS or not deck.is_file():
+        raise HTTPException(404, "No searchable text for this job. Generate the video again.")
+    if not question:
+        raise HTTPException(400, "Type a question.")
+    try:
+        return rag.answer(json.loads(deck.read_text(encoding="utf-8")), question)
+    except Exception as e:
+        raise HTTPException(502, f"The AI model failed: {e}")
+
+
+@app.get("/api/video-sizes")
+def video_sizes():
+    return {k: (v[0] if k == "auto" else f"{v[0]} ({v[1]}×{v[2]})") for k, v in VIDEO_SIZES.items()}
 
 
 @app.get("/api/script-engine")
@@ -88,6 +107,9 @@ async def post_job(
     bg: bool = Form(False),
     use_notes: bool = Form(None),
     script_style: str = Form(None),
+    instructions: str = Form(""),
+    video_size: str = Form(None),
+    minutes: float = Form(0),
 ):
     cfg = settings.get()                      # anything not sent by the page comes from Settings
     targets = targets or cfg["language"]
@@ -95,6 +117,11 @@ async def post_job(
     gender = gender or cfg["voice"]
     use_notes = cfg["use_notes"] if use_notes is None else use_notes
     script_style = script_style or cfg["script_style"]
+    video_size = video_size or cfg["video_size"]
+    if video_size not in VIDEO_SIZES:
+        raise HTTPException(400, "Unknown video size.")
+    # saved default instructions + the ones typed for this video
+    instructions = "\n".join(x.strip() for x in (cfg.get("custom_prompt", ""), instructions) if x.strip())[:2500]
     target_list = [t for t in targets.split(",") if t in LANGS or t == "same"]   # "same" = document's own language
     if not target_list or (source_lang != "auto" and source_lang not in LANGS):
         raise HTTPException(400, "Choose at least one valid language.")
@@ -109,7 +136,7 @@ async def post_job(
         elif ext in AUDIO_EXT | VIDEO_EXT:
             mode = "media"
         else:
-            raise HTTPException(400, "Supported: PPTX PDF DOCX TXT | MP4 MKV MOV AVI WEBM | MP3 WAV M4A")
+            raise HTTPException(400, "Supported: PPTX PDF DOCX TXT PNG JPG | MP4 MKV MOV AVI WEBM | MP3 WAV M4A")
     elif not text.strip():
         raise HTTPException(400, "Upload a file or paste text.")
 
@@ -121,12 +148,35 @@ async def post_job(
     else:
         src.write_text(text, encoding="utf-8")
 
-    start_job(job, src, dict(
+    start_job(job, src, _keep(job, dict(
         src_lang=source_lang if mode == "media" else (None if source_lang == "auto" else source_lang),
         targets=target_list, voices=json.loads(voices or "{}"), rate=max(-50, min(50, rate)),
         gender=gender if gender in ("auto", "female", "male") else "auto", tone=tone, wmodel=wmodel, bg=bg,
-        use_notes=use_notes,
-        script_style=script_style if script_style in ("auto", "builtin", "verbatim") else "auto"))
+        use_notes=use_notes, instructions=instructions, video_size=video_size, minutes=min(max(minutes, 0), 30),
+        script_style=script_style if script_style in ("auto", "builtin", "verbatim") else "auto")))
+    return {"id": job["id"]}
+
+
+def _keep(job: dict, opts: dict) -> dict:
+    (DATA / job["id"] / "opts.json").write_text(json.dumps(opts), encoding="utf-8")
+    return opts
+
+
+@app.post("/api/jobs/{jid}/remake")
+def remake(jid: str, body: dict = Body(...)):
+    old, lang, scripts = DATA / jid, body.get("lang"), body.get("scripts")
+    if jid not in JOBS or JOBS[jid]["mode"] != "doc" or not (old / "opts.json").is_file():
+        raise HTTPException(404, "This video cannot be remade. Generate it again from the file.")
+    if lang not in LANGS or not isinstance(scripts, list) or not all(isinstance(s, str) for s in scripts):
+        raise HTTPException(400, "Invalid script.")
+    source = next(old.glob("input.*"))
+    job = create_job(JOBS[jid]["filename"], "doc")
+    src = DATA / job["id"] / source.name
+    shutil.copy(source, src)
+    opts = json.loads((old / "opts.json").read_text(encoding="utf-8"))
+    voices = opts["voices"]
+    opts.update(targets=[lang], scripts=[s[:5000] for s in scripts], voices=voices)
+    start_job(job, src, _keep(job, opts))
     return {"id": job["id"]}
 
 
@@ -152,7 +202,16 @@ def get_job(jid: str):
     return JOBS[jid]
 
 
-app.mount("/files", StaticFiles(directory=DATA), name="files")
+class JobFiles(StaticFiles):
+    """Serves generated files only: data/ also holds settings.json with the API key."""
+    async def get_response(self, path, scope):
+        parts = Path(path).parts
+        if len(parts) != 3 or parts[0] not in JOBS or parts[1] not in LANGS:
+            raise HTTPException(404)
+        return await super().get_response(path, scope)
+
+
+app.mount("/files", JobFiles(directory=DATA), name="files")
 
 
 @app.get("/")

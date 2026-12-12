@@ -8,4 +8,5 @@ if [ ! -d venv ]; then
 else
   . venv/bin/activate
 fi
+pip install -q -U edge-tts || true
 python main.py

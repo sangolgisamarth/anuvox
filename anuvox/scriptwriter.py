@@ -10,7 +10,8 @@ Engines
 """
 import re
 
-from . import llm
+from . import llm, rag
+from .explain import WPM, explain, fit, structured
 from .config import LANGS
 from .utils import clean
 
@@ -228,7 +229,7 @@ def builtin_script(deck: dict, lang: str) -> list:
                 else:
                     parts.append(P["trans"][tcount[0] % len(P["trans"])].format(title=title))
                     tcount[0] += 1
-            body = notes or compose(items, P, plang, counter, proper)
+            body = notes or (explain(title, items) if plang == "en" and structured(title, items) else compose(items, P, plang, counter, proper))
         if body:
             parts.append(body)
         if i == n - 1 and not is_closing and n > 1:
@@ -251,30 +252,49 @@ def verbatim_script(deck: dict) -> list:
 # --------------------------------------------------------------------------- local AI writer (optional)
 SYSTEM = ("You are a skilled presenter writing the spoken narration for a video. Rewrite the slide content as natural, "
           "engaging speech. Rules: do not add facts or numbers that are not on the slide; expand abbreviations; "
-          "no bullet points, no markdown, no emojis, no stage directions, no slide numbers; 2 to 6 sentences; "
+          "no bullet points, no markdown, no emojis, no stage directions, no slide numbers; cover every point, "
+          "explaining what it means instead of just listing it; ignore obvious scanning errors and page headers; "
           "connect smoothly with the previous slide; output ONLY the narration text.")
 
 
-def _ai_slide(model, deck, i, lang_name, pg, prev_text=""):
+def _ai_slide(model, deck, i, lang_name, pg, prev_text="", instructions="", related=()):
     pages, n = deck["pages"], len(deck["pages"])
     prev = pages[i - 1].get("title") if i else None
     bullets = "\n".join(("  " * max(l, 0)) + "- " + t for l, t in pg.get("items", []))
     role = ("This is the FIRST slide: start with a short welcome and introduce the topic." if i == 0 else
             "This is the LAST slide: wrap up and thank the audience." if i == n - 1 else "")
     outline = " | ".join((p.get("title") or f"slide {k + 1}") for k, p in enumerate(pages))[:600]
+    size = sum(len(t) for _, t in pg.get("items", []))
+    length = "2 to 4 sentences" if size < 300 else "4 to 8 sentences" if size < 900 else "8 to 14 sentences"
     tail = f"What you just said on the previous slide (do not repeat it): ...{prev_text[-250:]}\n" if prev_text else ""
     prompt = (f"Language: write in {lang_name}.\nPresentation: {deck.get('title') or 'Untitled'}\n"
               f"Outline of the whole talk: {outline}\n{tail}"
               f"Slide {i + 1} of {n}. Previous slide: {prev or 'none'}\n{role}\n"
               f"Slide title: {pg.get('title') or '(none)'}\nSlide content:\n{bullets or '(no text)'}\n"
               + (f"Speaker notes (use as the main source):\n{pg['notes']}\n" if pg.get("notes", "").strip() else "")
-              + "\nNarration:")
-    text = llm.generate(SYSTEM, prompt, model)
+              + ("Related passages from elsewhere in this document (use only to explain terms on this slide; "
+                 "do not narrate them):\n" + "".join(f"- {r['text'][:500]}\n" for r in related) if related else "")
+              + f"\nLength: about {length}.\nNarration:")
+    system = SYSTEM
+    if instructions:
+        system += ("\n\nThe presenter's own instructions on HOW to narrate (tone, style, audience, length, wording). "
+                   "Follow them, but the rules above about not inventing facts and outputting only the narration still apply:\n"
+                   + instructions)
+    text = llm.generate(system, prompt, model)
     text = re.sub(r"[*#`_>]+", "", text).strip().strip('"')
     return text if len(text) >= 15 else ""
 
 
-def write_script(deck: dict, src_lang, style: str, on_slide=lambda: None):
+def write_script(deck: dict, src_lang, style: str, on_slide=lambda: None, instructions: str = "",
+                 minutes: float = 0):
+    if minutes:
+        instructions += f"\nThe whole video should last about {minutes:g} minutes: use about " \
+                        f"{int(minutes * WPM / max(len(deck['pages']), 1))} words for this slide."
+    scripts, lang, engine = _write(deck, src_lang, style, on_slide, instructions)
+    return fit(scripts, minutes), lang, engine
+
+
+def _write(deck: dict, src_lang, style: str, on_slide, instructions: str):
     """Returns (scripts, script_lang, engine_label).
     script_lang is the language the scripts are written in (None = mixed/unknown -> always translate)."""
     n = len(deck["pages"])
@@ -285,19 +305,30 @@ def write_script(deck: dict, src_lang, style: str, on_slide=lambda: None):
 
     fallback = builtin_script(deck, src_lang or "en")
     builtin_lang = src_lang if src_lang in PACKS else None
-    model = llm.status() if style == "auto" and deck["kind"] == "slides" else None
+    model = llm.status() if style == "auto" else None      # documents benefit from AI too
     if not model:
         for _ in range(n):
             on_slide()
-        return fallback, builtin_lang, "Built-in script writer"
+        label = "Built-in script writer"
+        if instructions and style == "auto":
+            label += " (custom instructions need an AI model - none connected)"
+        return fallback, builtin_lang, label
 
     lang_name = LANGS[src_lang][0] if src_lang else "the same language as the slide"
-    out = []
+    out, errors = [], []
+    index = rag.Index(rag.chunk_deck(deck))
     for i, pg in enumerate(deck["pages"]):
         try:
-            text = _ai_slide(model, deck, i, lang_name, pg, out[-1] if out else "")
-        except Exception:
+            text = _ai_slide(model, deck, i, lang_name, pg, out[-1] if out else "", instructions,
+                             index.search(" ".join([pg.get("title", "")] + [t for _, t in pg.get("items", [])]),
+                                          3, skip_page=i + 1))
+        except Exception as e:
+            errors.append(str(e))
             text = ""
         out.append(text or fallback[i])
         on_slide()
-    return out, src_lang, f"AI ({model})"
+    label = f"AI ({model}) · RAG: {index.mode} search"
+    if errors:
+        label += f" · AI failed on {len(errors)} of {n} page(s), built-in writer used there: {errors[0][:150]}"
+    # if the AI failed everywhere, the text is the built-in writer's, so report that language
+    return out, (builtin_lang if len(errors) == n else src_lang), label

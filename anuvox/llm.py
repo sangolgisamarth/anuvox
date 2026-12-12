@@ -68,6 +68,29 @@ def list_models(override: dict | None = None) -> list:
     return [m["id"] for m in _http("GET", url, headers=_auth(c), timeout=10).get("data", [])]
 
 
+def embed(texts: list):
+    """Embedding vectors from the configured provider, or None (not available / not configured)."""
+    c, wanted = _cfg(), settings.get().get("embed_model", "")
+    try:
+        if c["kind"] == "ollama":
+            names = [m["name"] for m in _http("GET", f"{c['base']}/api/tags", timeout=4).get("models", [])]
+            model = wanted or next((n for n in names if "embed" in n or "bge" in n), "")
+            if not model:
+                return None
+            url, key = f"{c['base']}/api/embed", "embeddings"
+        elif c["kind"] == "openai" and wanted:
+            model, url, key = wanted, f"{c['base']}/embeddings", "data"
+        else:
+            return None
+        out = []
+        for i in range(0, len(texts), 32):
+            r = _http("POST", url, dict(model=model, input=texts[i:i + 32]), _auth(c), 120)[key]
+            out += [x["embedding"] for x in r] if key == "data" else r
+        return out if len(out) == len(texts) else None
+    except Exception:
+        return None
+
+
 def status():
     """Name of the model that will write scripts, or None (-> built-in writer)."""
     c = _cfg()
@@ -98,15 +121,15 @@ def generate(system: str, prompt: str, model: str, timeout: int = 180, override:
     if c["kind"] == "ollama":
         r = _http("POST", f"{c['base']}/api/generate", dict(
             model=model, system=system, prompt=prompt, stream=False,
-            options={"temperature": 0.4, "num_predict": 400}), timeout=timeout)
+            options={"temperature": 0.4, "num_predict": 1200, "num_ctx": 8192}), timeout=timeout)
         return r.get("response", "").strip()
     if c["kind"] == "anthropic":
         r = _http("POST", f"{c['base']}/v1/messages", dict(
-            model=model, max_tokens=400, temperature=0.4, system=system,
+            model=model, max_tokens=2000, system=system,
             messages=[{"role": "user", "content": prompt}]), _auth(c), timeout)
         return "".join(b.get("text", "") for b in r.get("content", [])).strip()
     r = _http("POST", f"{c['base']}/chat/completions", dict(
-        model=model, temperature=0.4, max_tokens=400,
+        model=model, temperature=0.4, max_tokens=1500,
         messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}]), _auth(c), timeout)
     return (r["choices"][0]["message"].get("content") or "").strip()
 

@@ -122,7 +122,7 @@ def test_local_ai_path_and_fallback(monkeypatch):
 
     monkeypatch.setattr(llm, "generate", fake_generate)
     scripts, lang, engine = scriptwriter.write_script(d, "en", "auto")
-    assert engine == "AI (fake-model)" and len(calls) == 3
+    assert engine.endswith("search · AI failed on 1 of 3 page(s), built-in writer used there: model crashed") and len(calls) == 3
     assert scripts[0].startswith("Hello this is a polished") and "*" not in scripts[0]
     assert scripts[1].startswith("Let's begin with Costs.")      # fallback
     assert scriptwriter.write_script(d, "en", "builtin")[2] == "Built-in script writer"
@@ -159,3 +159,43 @@ def test_pptx_without_libreoffice(tmp_path):
     prs.save(f)
     deck = extract_deck(f, tmp_path, visuals="cards")
     assert deck["kind"] == "slides" and deck["pages"][0]["image"].exists()
+
+
+def test_custom_instructions_reach_the_model(monkeypatch):
+    from anuvox import llm, scriptwriter
+    seen = []
+    monkeypatch.setattr(llm, "status", lambda: "fake-model")
+    monkeypatch.setattr(llm, "generate",
+                        lambda system, prompt, model, **k: seen.append(system) or "This is a friendly explanation of the slide.")
+    d = deck_of(("Intro", ["Hello"], ""), ("Costs", ["Low cost"], ""))
+    scripts, _, engine = write_script(d, "en", "auto", instructions="Explain like a friendly teacher")
+    assert engine.startswith("AI") and all("friendly teacher" in s for s in seen) and len(seen) == 2
+
+
+def test_instructions_ignored_without_ai(monkeypatch):
+    from anuvox import llm
+    monkeypatch.setattr(llm, "status", lambda: None)
+    d = deck_of(("Intro", ["Hello"], ""), ("Costs", ["Low cost"], ""))
+    _, _, engine = write_script(d, "en", "auto", instructions="Be funny")
+    assert "need an AI model" in engine
+
+
+def test_wrapped_lines_are_joined():
+    from anuvox.extraction import _join_wrapped
+    lines = ["The system reads every page of the", "Document and writes a script.", "Short point"]
+    assert _join_wrapped(lines, [500, 420, 150]) == [
+        "The system reads every page of the Document and writes a script.", "Short point"]
+
+
+@pytest.mark.skipif(not __import__("anuvox.ocr").ocr.find_tesseract(), reason="tesseract required")
+def test_scanned_pdf_is_read_with_ocr(tmp_path):
+    from anuvox.extraction import extract_deck
+    src = pymupdf.open()
+    p = src.new_page(width=960, height=540)
+    p.insert_text((50, 90), "Solar Energy", fontsize=44)
+    p.insert_text((50, 220), "Panels convert sunlight into electricity.", fontsize=26)
+    scan = pymupdf.open()
+    scan.new_page(width=960, height=540).insert_image(p.rect, pixmap=p.get_pixmap(dpi=150))
+    scan.save(tmp_path / "scan.pdf")
+    deck = extract_deck(tmp_path / "scan.pdf", tmp_path)
+    assert deck["ocr_pages"] == 1 and "sunlight" in str(deck["pages"][0])

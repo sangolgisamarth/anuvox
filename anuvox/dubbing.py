@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 
 from .analysis import analyse_segments
-from .config import LANGS
+from .config import LANGS, VIDEO_SIZES
 from .mixer import place_and_mix
 from .speech import tts_all, voice_for
 from .subtitles import build_srt
@@ -17,7 +17,8 @@ from .utils import duration, need, run
 BG_FILTER = "[0:a]volume=0.12[b];[b][1:a]amix=inputs=2:duration=first,volume=2[a]"
 
 
-def _mux_video(src: Path, master: Path, srt: Path, out: Path, total_dur: float, keep_bg: bool):
+def _mux_video(src: Path, master: Path, srt: Path, out: Path, total_dur: float, keep_bg: bool,
+               size: tuple = None):
     """Replace the audio of `src` with the dubbed master (video stream is copied) + soft subtitles."""
     ff = need("ffmpeg")
     if keep_bg:
@@ -27,11 +28,14 @@ def _mux_video(src: Path, master: Path, srt: Path, out: Path, total_dur: float, 
     tail = ["-map", "2", "-c:a", "aac", "-b:a", "192k", "-c:s", "mov_text",
             "-t", f"{total_dur:.3f}", "-movflags", "+faststart", str(out)]
     ins = [ff, "-y", "-i", str(src), "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", str(master), "-i", str(srt)]
+    scale, encode = [], ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"]
+    if size:
+        w, h = size
+        scale = ["-vf", f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"]
     try:
-        run(ins + amap + ["-c:v", "copy"] + tail)
+        run(ins + amap + (scale + encode if size else ["-c:v", "copy"]) + tail)
     except RuntimeError:   # source codec not valid inside MP4 -> re-encode video
-        run(ins + amap + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-                          "-pix_fmt", "yuv420p"] + tail)
+        run(ins + amap + scale + encode + tail)
 
 
 def run_dub_job(job: dict, work: Path, src: Path, opts: dict):
@@ -88,6 +92,8 @@ def run_dub_job(job: dict, work: Path, src: Path, opts: dict):
             "progress", int(p0 + span * (0.1 + 0.6 * f)))))
 
         job["stage"] = f"{name}: syncing and mixing audio"
+        if not any(it.get("ok") for it in items):
+            raise RuntimeError("The voice service (edge-tts) failed. Check your internet and run 'pip install -U edge-tts'.")
         master = place_and_mix(items, total_dur, ldir)
         job["progress"] = int(p0 + span * 0.85)
 
@@ -103,7 +109,8 @@ def run_dub_job(job: dict, work: Path, src: Path, opts: dict):
         if not audio_only:
             job["stage"] = f"{name}: building final video"
             mp4 = ldir / f"{base}.mp4"
-            _mux_video(src, master, srt, mp4, total_dur, opts["bg"])
+            vs = opts.get("video_size", "auto")
+            _mux_video(src, master, srt, mp4, total_dur, opts["bg"], None if vs == "auto" else VIDEO_SIZES[vs][1:])
             mp4_url = f"/files/{jid}/{lang}/{mp4.name}"
 
         (ldir / f"{base}.txt").write_text("\n\n".join(it["tr"] for it in items), encoding="utf-8")

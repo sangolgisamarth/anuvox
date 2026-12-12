@@ -39,7 +39,7 @@
   .bar{height:6px;background:var(--card);border-radius:6px;overflow:hidden;margin:10px 0 6px;max-width:420px}
   .bar div{height:100%;width:0;background:linear-gradient(90deg,#8b8dfc,#ec4899);transition:width .4s}
   .mut{color:var(--mut);font-size:14px} .err{color:var(--err)}
-  video{width:100%;border-radius:14px;background:#000;margin-top:10px;max-height:60vh}
+  video{width:100%;object-fit:contain;border-radius:14px;background:#000;margin-top:10px;max-height:60vh}
   .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
   .acts a,.chip{border:1px solid var(--line);border-radius:999px;padding:5px 12px;color:var(--txt);text-decoration:none;font-size:13px;background:none;cursor:pointer}
   .acts a:hover{background:var(--card)}
@@ -93,11 +93,11 @@
   <div id="composer"><div class="col">
     <div class="box">
       <button class="ib" id="attach" title="Attach a PPT or document">📎</button>
-      <input id="file" type="file" class="hide" accept=".pptx,.ppt,.odp,.pdf,.docx,.doc,.txt">
-      <textarea id="text" rows="1" placeholder="Attach a PPT or document — I’ll make a video that explains it"></textarea>
+      <input id="file" type="file" class="hide" accept=".pptx,.ppt,.odp,.pdf,.docx,.doc,.txt,.png,.jpg,.jpeg,.webp,.tif,.tiff,.bmp">
+      <textarea id="text" rows="1" placeholder="Optional: how to explain (e.g. simple, for beginners) — then attach a PPT or document"></textarea>
       <button class="ib send" id="send" title="Generate">↑</button>
     </div>
-    <div class="foot">PPTX · PDF · DOCX · TXT — generation starts as soon as you attach a file.</div>
+    <div class="foot">PPTX · PDF · DOCX · TXT · images — attach a file, then choose size and length. Type how you want it explained first (optional).</div>
   </div></div>
   <div id="drag" class="hide">Drop your file to explain it</div>
 </section>
@@ -115,11 +115,15 @@
         <div class="f"><label>Model</label>
           <div class="r2"><input id="model" list="models" placeholder="auto" autocomplete="off"><button class="btn" id="fetchm">Fetch models</button></div>
           <datalist id="models"></datalist></div>
+        <div class="f"><label>Embedding model for document search (optional)</label><input id="emb" placeholder="auto with Ollama, e.g. nomic-embed-text"></div>
         <div class="f"><div class="r2"><div class="tr" id="tres"></div><button class="btn" id="testb">Test connection</button></div>
           <small>Keys are stored only in <code>data/settings.json</code> on this computer and sent only to the provider above. Cloud providers receive your slide text.</small></div>
       </div>
     </div>
     <div id="t-vid" class="hide">
+      <div class="f"><label>Video size</label><select id="size"></select></div>
+      <div class="f"><label>Detail</label><select id="detail"><option value="">Normal</option><option value="Keep each slide very short.">Short</option><option value="Explain in depth, with a simple example for each idea, clearly marked as an example.">Detailed</option></select></div>
+      <label class="chk" style="margin-bottom:14px"><input type="checkbox" id="askm"> Ask about this document (typed messages become questions)</label>
       <div class="f"><label>Explain in</label><select id="language"></select></div>
       <div class="f"><label>Voice</label><select id="voice"><option value="auto">Automatic</option><option value="female">Female</option><option value="male">Male</option></select></div>
       <div class="f"><label>Speaking speed <span id="rv">0%</span></label><input type="range" id="rate" min="-30" max="30" value="0"></div>
@@ -127,6 +131,9 @@
         <option value="auto">Natural explanation (recommended)</option>
         <option value="builtin">Built-in writer only</option>
         <option value="verbatim">Read slide text exactly</option></select></div>
+      <div class="f"><label>How should the narrator explain? (optional)</label>
+        <textarea id="cprompt" rows="4" maxlength="1500" style="background:var(--bg,#0f172a);color:inherit;border:1px solid #334155;border-radius:8px;padding:8px;font:inherit;resize:vertical" placeholder="e.g. Explain like a friendly teacher for beginners. Use simple words and short sentences. Give one everyday example per slide."></textarea>
+        <span style="font-size:12px;color:var(--mut)">Works with an AI model (Ollama, OpenAI, Claude, Gemini…). The built-in writer ignores it. You can also type instructions in the chat box before attaching a file.</span></div>
       <label class="chk"><input type="checkbox" id="notes"> Use PPTX speaker notes as the script when present</label>
     </div>
   </div>
@@ -148,14 +155,54 @@ function addBot(id) {
   $('#msgs').insertAdjacentHTML('beforeend', `<div class="msg"><div class="av">▶</div><div class="body" id="b-${id}"></div></div>`);
   $('#thread').scrollTop = 1e9;
 }
-async function send(file) {
-  const text = $('#text').value.trim();
+async function ask(q) {
+  addUser(esc(q)); const n = 'q' + Date.now(); addBot(n); $('#b-' + n).textContent = 'Searching the document…';
+  $('#text').value = ''; grow();
+  const r = await fetch(`/api/jobs/${current}/ask`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q }) });
+  const d = await r.json();
+  $('#b-' + n).innerHTML = r.ok ? `<div style="white-space:pre-wrap">${esc(d.answer)}</div><div class="mut">Pages searched: ${d.pages.join(', ')} · ${d.search}</div>` : `<span class="err">${esc(d.detail)}</span>`;
+  $('#thread').scrollTop = 1e9;
+}
+// ask for the video options in the chat before generating
+function plan(file) {
+  const t = $('#text').value.toLowerCase(), n = 'p' + Date.now();
+  const min = (t.match(/(\d+(\.\d+)?)\s*min/) || [])[1];
+  if ($('.empty')) $('#msgs').innerHTML = '';
+  addBot(n);
+  const size = /vertical|reel|short/.test(t) ? 'vertical' : /square/.test(t) ? 'square' : $('#size').value;
+  const sel = 'style="width:100%;margin:4px 0 10px;padding:8px;background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:8px"';
+  $('#b-' + n).innerHTML = `<div>📄 ${esc(file.name)} — before I make the video, choose:</div>
+    <label>Frame size<select class="p-size" ${sel}>${$('#size').innerHTML}</select></label>
+    <label>Length<select class="p-min" ${sel}><option value="0">Auto (based on content)</option>${[1,2,3,5,8,10].map(m => `<option value="${m}">about ${m} minute${m > 1 ? 's' : ''}</option>`).join('')}</select></label>
+    <label>Detail<select class="p-detail" ${sel}>${$('#detail').innerHTML}</select></label>
+    <label>Language<select class="p-lang" ${sel}><option value="">As in Settings</option>${[...$('#language').options].filter(o => o.value !== 'same').map(o => o.outerHTML).join('')}</select></label>
+    <button class="chip">▶ Generate video</button>`;
+  const box = $('#b-' + n);
+  box.querySelector('.p-size').value = size;
+  box.querySelector('.p-detail').value = $('#detail').value;
+  if (min) box.querySelector('.p-min').add(new Option(`about ${min} minutes`, min, true, true));
+  box.querySelector('button').onclick = e => {
+    e.target.disabled = true;
+    const q = c => box.querySelector(c).value;
+    send(file, { video_size: q('.p-size'), minutes: q('.p-min'), detail: q('.p-detail'), lang: q('.p-lang') });
+  };
+  $('#thread').scrollTop = 1e9;
+}
+async function send(file, choice) {
+  let text = $('#text').value.trim();
+  if (!file && text && $('#askm').checked) {
+    if (current) return ask(text);
+    alert('Open or create a video first, then ask about its document.'); return;
+  }
+  const detail = choice ? choice.detail : $('#detail').value;
   if (!file && !text) return;
   if ($('.empty')) $('#msgs').innerHTML = '';
-  addUser(file ? `📄 ${esc(file.name)}` : esc(text.slice(0, 300)));
+  addUser(file ? `📄 ${esc(file.name)}` + (text ? `<br><small>✍ ${esc(text.slice(0, 300))}</small>` : '') : esc(text.slice(0, 300)));
   const fd = new FormData();
-  if (file) fd.append('file', file); else fd.append('text', text);
+  if (file) { fd.append('file', file); const how = [text, detail].filter(Boolean).join('\n'); if (how) fd.append('instructions', how); } else fd.append('text', text);
   $('#text').value = ''; grow();
+  fd.append('video_size', choice ? choice.video_size : $('#size').value);
+  if (choice) { fd.append('minutes', choice.minutes); if (choice.lang) fd.set('targets', choice.lang); }
   const r = await fetch('/api/jobs', { method: 'POST', body: fd });
   if (!r.ok) { addBot('x'); $('#b-x').innerHTML = `<span class="err">${esc((await r.json()).detail)}</span>`; return; }
   const { id } = await r.json();
@@ -183,7 +230,9 @@ function paint(j) {
       <video controls ${j.fresh ? 'autoplay' : ''} src="${o.mp4}"></video>
       <div class="acts"><a href="${o.mp4}" download>⬇ Video</a><a href="${o.srt}" download>⬇ Subtitles</a>
         <a href="${o.mp3}" download>⬇ Audio</a><a href="${o.txt}" download>⬇ Script</a></div>
-      <details><summary>Narration script · ${esc(o.info || '')}</summary>${o.script.map((s, i) => `<p><b>${i + 1}.</b> ${esc(s) || '<i>(no text)</i>'}</p>`).join('')}</details>`).join('');
+      ${(o.warnings || []).length ? `<div class="err">⚠ Please check: ${o.warnings.map(esc).join('; ')}</div>` : ''}
+      <details><summary>Edit narration script · ${esc(o.info || '')}</summary><div data-lang="${o.lang}">${o.script.map((s, i) => `<p><b>${i + 1}.</b><textarea rows="3" style="width:100%;background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit">${esc(s)}</textarea></p>`).join('')}
+      ${j.mode === 'doc' ? `<button class="chip" data-remake="${j.id}">↻ Remake video with my edits</button>` : ''}</div></details>`).join('');
   }
   $('#thread').scrollTop = 1e9;
 }
@@ -200,6 +249,13 @@ async function loadHist() {
   markHist();
 }
 function markHist() { document.querySelectorAll('#hist .h').forEach(h => h.classList.toggle('on', h.dataset.id === current)); }
+$('#msgs').onclick = async e => {
+  const old = e.target.dataset.remake; if (!old) return;
+  const box = e.target.parentElement;
+  const r = await post(`/api/jobs/${old}/remake`, { lang: box.dataset.lang, scripts: [...box.querySelectorAll('textarea')].map(t => t.value) });
+  if (!r.id) return alert(r.detail);
+  current = r.id; addBot(r.id); track(r.id); loadHist();
+};
 $('#hist').onclick = async e => {
   if (e.target.dataset.o) open_(e.target.dataset.o);
   if (e.target.dataset.d) { await fetch('/api/jobs/' + e.target.dataset.d, { method: 'DELETE' }); if (current === e.target.dataset.d) empty(); loadHist(); }
@@ -210,7 +266,7 @@ $('#menu').onclick = () => $('#side').classList.toggle('open');
 /* composer: attaching a file generates immediately */
 const fin = $('#file');
 $('#attach').onclick = () => fin.click();
-fin.onchange = () => { if (fin.files[0]) send(fin.files[0]); fin.value = ''; };
+fin.onchange = () => { if (fin.files[0]) plan(fin.files[0]); fin.value = ''; };
 $('#send').onclick = () => send(null);
 $('#text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(null); } };
 const grow = () => { const t = $('#text'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 160) + 'px'; };
@@ -219,8 +275,8 @@ let dc = 0;
 addEventListener('dragenter', e => { e.preventDefault(); dc++; $('#drag').classList.remove('hide'); });
 addEventListener('dragleave', () => { if (--dc <= 0) { dc = 0; $('#drag').classList.add('hide'); } });
 addEventListener('dragover', e => e.preventDefault());
-addEventListener('drop', e => { e.preventDefault(); dc = 0; $('#drag').classList.add('hide'); if (e.dataTransfer.files[0]) send(e.dataTransfer.files[0]); });
-addEventListener('paste', e => { const f = e.clipboardData.files[0]; if (f) send(f); });
+addEventListener('drop', e => { e.preventDefault(); dc = 0; $('#drag').classList.add('hide'); if (e.dataTransfer.files[0]) plan(e.dataTransfer.files[0]); });
+addEventListener('paste', e => { const f = e.clipboardData.files[0]; if (f) plan(f); });
 
 /* ---------- settings ---------- */
 function openSettings() { fillForm(); $('#modal').classList.remove('hide'); $('#sres').textContent = ''; }
@@ -247,10 +303,11 @@ function fillForm() {
   const groups = {};
   for (const [k, v] of Object.entries(PRESETS)) (groups[v.group] ||= []).push(`<option value="${k}">${esc(v.name)}</option>`);
   $('#provider').innerHTML = Object.entries(groups).map(([g, o]) => `<optgroup label="${g}">${o.join('')}</optgroup>`).join('');
-  $('#provider').value = SET.provider; $('#base').value = SET.base_url; $('#model').value = SET.model; $('#key').value = '';
+  $('#provider').value = SET.provider; $('#base').value = SET.base_url; $('#model').value = SET.model; $('#key').value = ''; $('#emb').value = SET.embed_model || ''; $('#size').value = SET.video_size;
+  $('#detail').value = localStorage.getItem('detail') || ''; $('#askm').checked = localStorage.getItem('askm') === '1';
   $('#language').value = SET.language; $('#voice').value = SET.voice; $('#rate').value = SET.rate;
   $('#rv').textContent = (SET.rate > 0 ? '+' : '') + SET.rate + '%';
-  $('#sstyle').value = SET.script_style; $('#notes').checked = SET.use_notes;
+  $('#sstyle').value = SET.script_style; $('#notes').checked = SET.use_notes; $('#cprompt').value = SET.custom_prompt || '';
   providerUi();
 }
 $('#provider').onchange = () => { $('#base').value = ''; $('#model').value = ''; providerUi(); };
@@ -269,17 +326,21 @@ $('#fetchm').onclick = async () => {
   $('#tres').textContent = r.ok ? `✓ ${r.models.length} models found — click the Model box to choose` : '✗ ' + r.message;
 };
 $('#msave').onclick = async () => {
-  const body = { ...aiBody(), language: $('#language').value, voice: $('#voice').value, rate: +$('#rate').value,
-    script_style: $('#sstyle').value, use_notes: $('#notes').checked };
+  const body = { ...aiBody(), embed_model: $('#emb').value, video_size: $('#size').value, language: $('#language').value, voice: $('#voice').value, rate: +$('#rate').value,
+    script_style: $('#sstyle').value, use_notes: $('#notes').checked, custom_prompt: $('#cprompt').value };
   if (!body.api_key) delete body.api_key;
   const r = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) { $('#sres').className = 'tr err'; $('#sres').textContent = (await r.json()).detail; return; }
+  localStorage.setItem('detail', $('#detail').value); localStorage.setItem('askm', $('#askm').checked ? '1' : '0');
   SET = await r.json(); $('#sres').className = 'tr ok'; $('#sres').textContent = 'Saved ✓';
   setTimeout(closeSettings, 500);
 };
 
 async function init() {
-  const [s, L] = await Promise.all([fetch('/api/settings').then(r => r.json()), fetch('/api/languages').then(r => r.json())]);
+  const [s, L, V] = await Promise.all(['/api/settings', '/api/languages', '/api/video-sizes'].map(u => fetch(u).then(r => r.json())));
+  $('#size').innerHTML = Object.entries(V).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+  $('#detail').value = localStorage.getItem('detail') || '';
+  $('#askm').checked = localStorage.getItem('askm') === '1';
   PRESETS = s.presets; SET = s.settings;
   $('#language').innerHTML = `<option value="same">Same language as the document</option>` +
     Object.entries(L).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('');

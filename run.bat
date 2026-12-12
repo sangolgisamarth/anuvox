@@ -6,4 +6,5 @@ if not exist venv (
 ) else (
   call venv\Scripts\activate
 )
+pip install -q -U edge-tts
 python main.py

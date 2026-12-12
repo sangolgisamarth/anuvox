@@ -87,6 +87,7 @@ anuvox/
 | Python 3.10+ | everything | python.org |
 | FFmpeg (on PATH) | everything | Windows `winget install Gyan.FFmpeg` · macOS `brew install ffmpeg` · Ubuntu `sudo apt install ffmpeg` |
 | LibreOffice | PPTX / PPT / DOCX / DOC / ODP, so the video shows your original slides exactly. **PDFs need no LibreOffice** and keep their look as-is | Windows `winget install TheDocumentFoundation.LibreOffice` · macOS `brew install --cask libreoffice` · Ubuntu `sudo apt install libreoffice` |
+| Tesseract OCR | scanned PDFs, photos, text inside pictures | Windows `winget install UB-Mannheim.TesseractOCR` (tick Hindi / Marathi in the installer) · macOS `brew install tesseract tesseract-lang` · Ubuntu `sudo apt install tesseract-ocr tesseract-ocr-hin tesseract-ocr-mar`. Custom path: `ANUVOX_TESSERACT` |
 | Internet | voices + translation + first model download | — |
 
 Check FFmpeg with `ffmpeg -version`.
@@ -158,6 +159,18 @@ Use **Fetch models** to list what the server offers and **Test connection** befo
 
 History of generated videos is kept in the sidebar and survives restarts.
 
+## Document search (RAG) and questions
+
+With an AI model connected, the writer looks up related passages from the whole document for each page. Search combines keywords with embeddings when available (`ollama pull nomic-embed-text`, or set an embedding model in Settings). After a video is made, tick **Ask about this document** in Settings to ask questions; answers cite page numbers. Without an AI model you get the closest passages.
+
+## Check and edit before you share
+
+Numbers spoken in the narration that are not in your document are flagged under the video (this checks digits only, not wording or meaning). Open **Edit narration script**, correct any page and click **Remake video with my edits**.
+
+## Video size
+
+Pick it in Settings → Video & voice: 16:9 (480p / 720p / 1080p), 9:16 vertical, 1:1 square or 4:5. Pages keep their shape, with black bars where needed. **Auto** = 720p for documents, original size for dubbed videos.
+
 ## Using the app
 
 1. **Drop a file** (video, audio or document) or paste text.
@@ -205,7 +218,7 @@ Tests run offline and cover pitch/gender detection, tone, voice selection, subti
 |---|---|
 | `'ffmpeg' was not found` | Install FFmpeg and reopen the terminal so PATH updates |
 | `LibreOffice not found` | Install it, **restart Anuvox**; if installed in a custom folder set `ANUVOX_SOFFICE` to the full path of `soffice.exe`. Or upload a PDF |
-| `No readable text found` | The PDF is a scan; OCR is not included |
+| `No readable text found` | Install Tesseract OCR (see Requirements), or use a clearer scan |
 | Translation errors / timeouts | Free Google endpoint rate-limited you; wait a minute and retry (retries are automatic) |
 | First run seems stuck at "Loading speech model" | The Whisper model is downloading — wait |
 | Out-of-memory with `medium` | Use `small` or `base` |
@@ -219,7 +232,8 @@ Tests run offline and cover pitch/gender detection, tone, voice selection, subti
 - Machine translation can be imperfect; review the downloaded script for important content.
 - The built-in writer rearranges and connects your slide content; it does not research or add new facts. Only the optional local AI rewrites more freely.
 - Title cards for plain `.txt` input show text only for Latin scripts (Hindi/Marathi text files still get correct audio, subtitles and numbered cards).
-- No OCR for scanned documents, no lip-sync, no voice cloning.
+- OCR quality depends on the scan; handwriting is not reliable
+- No lip-sync, no voice cloning.
 - Edge voices and Google Translate are free online services without an SLA.
 
 ## Responsible use
@@ -228,4 +242,4 @@ Only dub or narrate content you own or are licensed to adapt. Do not use the out
 
 ## Roadmap
 
-Editable script before rendering · OCR for scans · speaker diarization (distinct voices per person) · vocal/background separation · per-sentence script editor · local TTS fallback (Piper) · batch queue.
+Editable script before rendering · speaker diarization (distinct voices per person) · vocal/background separation · per-sentence script editor · local TTS fallback (Piper) · batch queue.

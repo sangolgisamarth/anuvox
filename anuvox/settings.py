@@ -3,7 +3,7 @@ import json
 import os
 import threading
 
-from .config import DATA, LANGS
+from .config import DATA, LANGS, VIDEO_SIZES
 
 FILE = DATA / "settings.json"
 _lock = threading.Lock()
@@ -17,7 +17,10 @@ DEFAULTS = dict(
     voice="auto",           # auto | female | male
     rate=0,                 # speaking speed, -30..30 (%)
     script_style="auto",    # auto | builtin | verbatim
+    video_size="auto",      # a key of config.VIDEO_SIZES
+    embed_model="",         # empty = automatic with Ollama
     use_notes=True,         # narrate PPTX speaker notes when present
+    custom_prompt="",       # default "how to narrate" instructions for the AI writer
 )
 
 
@@ -43,7 +46,7 @@ def save(patch: dict) -> dict:
     s = get()
     if patch.get("provider") in llm.PRESETS:
         s["provider"] = patch["provider"]
-    for k in ("base_url", "model"):
+    for k in ("base_url", "model", "embed_model"):
         if isinstance(patch.get(k), str):
             s[k] = patch[k].strip()
     if s["base_url"] and not s["base_url"].lower().startswith(("http://", "https://")):
@@ -56,6 +59,10 @@ def save(patch: dict) -> dict:
         s["voice"] = patch["voice"]
     if patch.get("script_style") in ("auto", "builtin", "verbatim"):
         s["script_style"] = patch["script_style"]
+    if isinstance(patch.get("custom_prompt"), str):
+        s["custom_prompt"] = patch["custom_prompt"].strip()[:1500]
+    if patch.get("video_size") in VIDEO_SIZES:
+        s["video_size"] = patch["video_size"]
     if "rate" in patch:
         s["rate"] = max(-30, min(30, int(patch["rate"])))
     if "use_notes" in patch:
